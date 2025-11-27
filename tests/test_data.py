@@ -149,3 +149,169 @@ def test_mnist_denormalize_handles_extreme_values():
     # Should be clamped to [0, 1]
     assert denormalized.min() >= 0.0
     assert denormalized.max() <= 1.0
+
+
+# =============================================================================
+# CIFAR-10 Loader Tests
+# =============================================================================
+
+class DummyCIFAR10Dataset(torch.utils.data.Dataset):
+    """Dummy CIFAR-10 dataset for testing."""
+
+    def __init__(self, root, train=True, download=False, transform=None):
+        self.root = root
+        self.train = train
+        self.transform = transform
+        # 4 samples of 3x32x32 images
+        self.data = [torch.ones(3, 32, 32) * idx for idx in range(4)]
+        self.targets = [0, 1, 2, 3]
+
+    def __len__(self):
+        return len(self.data)
+
+    def __getitem__(self, index):
+        sample = self.data[index]
+        if self.transform:
+            sample = self.transform(sample)
+        return sample, self.targets[index]
+
+
+def test_get_cifar10_transform_returns_compose():
+    transform = data_module.get_cifar10_transform()
+    # Should be a Compose object with ToTensor and Normalize
+    assert hasattr(transform, "transforms")
+    assert len(transform.transforms) == 2
+
+
+def test_get_cifar10_loaders_returns_datasets_and_loaders(monkeypatch):
+    import torchvision
+
+    monkeypatch.setattr(torchvision.datasets, "CIFAR10", DummyCIFAR10Dataset)
+
+    train_dataset, test_dataset, train_loader, test_loader = data_module.get_cifar10_loaders(
+        batch_size=2, download=False, data_root="./ignored"
+    )
+
+    assert len(train_dataset) == 4
+    assert len(test_dataset) == 4
+    assert isinstance(train_loader, DataLoader)
+    assert isinstance(test_loader, DataLoader)
+    assert train_loader.batch_size == 2
+    assert test_loader.batch_size == 2
+
+
+def test_get_cifar10_loaders_train_flag(monkeypatch):
+    import torchvision
+
+    train_flags = []
+
+    class TrackingCIFAR10(DummyCIFAR10Dataset):
+        def __init__(self, root, train=True, download=False, transform=None):
+            super().__init__(root, train, download, transform)
+            train_flags.append(train)
+
+    monkeypatch.setattr(torchvision.datasets, "CIFAR10", TrackingCIFAR10)
+
+    data_module.get_cifar10_loaders(batch_size=2)
+
+    assert train_flags == [True, False]
+
+
+# =============================================================================
+# Adult Census Dataset Tests
+# =============================================================================
+
+def _create_mock_adult_df(n_samples: int = 100):
+    """Create a mock Adult Census DataFrame for testing."""
+    import numpy as np
+    return pd.DataFrame({
+        "age": np.random.randint(18, 65, n_samples),
+        "workclass": np.random.choice(["Private", "Self-emp", "Gov"], n_samples),
+        "fnlwgt": np.random.randint(10000, 500000, n_samples),
+        "education": np.random.choice(["HS-grad", "Bachelors", "Masters"], n_samples),
+        "education-num": np.random.randint(1, 16, n_samples),
+        "marital-status": np.random.choice(["Married", "Single", "Divorced"], n_samples),
+        "occupation": np.random.choice(["Tech", "Sales", "Exec"], n_samples),
+        "relationship": np.random.choice(["Husband", "Wife", "Own-child"], n_samples),
+        "race": np.random.choice(["White", "Black", "Asian"], n_samples),
+        "sex": np.random.choice(["Male", "Female"], n_samples),
+        "capital-gain": np.random.randint(0, 10000, n_samples),
+        "capital-loss": np.random.randint(0, 1000, n_samples),
+        "hours-per-week": np.random.randint(20, 60, n_samples),
+        "native-country": np.random.choice(["United-States", "Mexico", "Canada"], n_samples),
+        "income": np.random.choice(["<=50K", ">50K"], n_samples),
+    })
+
+
+def test_load_adult_census_returns_correct_shapes(monkeypatch):
+    import numpy as np
+    from htb_ai_library.data import adult as adult_module
+
+    mock_df = _create_mock_adult_df(100)
+    monkeypatch.setattr(adult_module, "_download_adult_data", lambda data_dir: mock_df)
+
+    X_target, y_target, X_shadow, y_shadow, X_eval, y_eval, num_features = data_module.load_adult_census(
+        test_size=0.5, random_state=42
+    )
+
+    # Check that all arrays are numpy arrays
+    assert isinstance(X_target, np.ndarray)
+    assert isinstance(y_target, np.ndarray)
+    assert isinstance(X_shadow, np.ndarray)
+    assert isinstance(y_shadow, np.ndarray)
+    assert isinstance(X_eval, np.ndarray)
+    assert isinstance(y_eval, np.ndarray)
+
+    # Check that features match (14 features, excluding income)
+    assert X_target.shape[1] == num_features
+    assert X_shadow.shape[1] == num_features
+    assert X_eval.shape[1] == num_features
+    assert num_features == 14
+
+    # Check label shapes match feature shapes
+    assert len(y_target) == len(X_target)
+    assert len(y_shadow) == len(X_shadow)
+    assert len(y_eval) == len(X_eval)
+
+
+def test_load_adult_census_splits_data(monkeypatch):
+    from htb_ai_library.data import adult as adult_module
+
+    mock_df = _create_mock_adult_df(200)
+    monkeypatch.setattr(adult_module, "_download_adult_data", lambda data_dir: mock_df)
+
+    X_target, y_target, X_shadow, y_shadow, X_eval, y_eval, _ = data_module.load_adult_census(
+        test_size=0.5, random_state=42
+    )
+
+    total = len(X_target) + len(X_shadow) + len(X_eval)
+    assert total == 200
+
+
+def test_load_adult_census_uses_cache(monkeypatch, tmp_path):
+    """Test that cached files are used when present."""
+    import urllib.request
+    from htb_ai_library.data import adult as adult_module
+
+    # Create fake cached files with proper format
+    train_row = "25, Private, 226802, 11th, 7, Never-married, Machine-op, Own-child, Black, Male, 0, 0, 40, United-States, <=50K\n"
+    test_row = "25, Private, 226802, 11th, 7, Never-married, Machine-op, Own-child, Black, Male, 0, 0, 40, United-States, <=50K.\n"
+
+    # Training file: just data rows
+    (tmp_path / "adult.data").write_text(train_row * 50)
+    # Test file: comment line first (skipped), then data rows
+    (tmp_path / "adult.test").write_text("|1x3 Cross validator\n" + test_row * 50)
+
+    download_calls = []
+
+    def tracking_urlretrieve(url, filename):
+        download_calls.append(url)
+        raise AssertionError("Should not download when cache exists")
+
+    monkeypatch.setattr(urllib.request, "urlretrieve", tracking_urlretrieve)
+
+    # Should use cached files without downloading
+    df = adult_module._download_adult_data(str(tmp_path))
+
+    assert len(download_calls) == 0
+    assert len(df) == 100  # 50 train + 50 test

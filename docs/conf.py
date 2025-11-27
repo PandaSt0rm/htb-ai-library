@@ -50,6 +50,10 @@ autodoc_mock_imports = [
     "torchvision",
     "matplotlib",
     "matplotlib.pyplot",
+    "numpy",
+    "pandas",
+    "sklearn",
+    "tqdm",
 ]
 
 templates_path = ["_templates"]
