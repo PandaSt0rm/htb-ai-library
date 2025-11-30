@@ -57,11 +57,15 @@ def set_reproducibility(seed: int = 1337) -> None:
         torch.cuda.manual_seed_all(seed)
 
         # Disable algorithm heuristics that trade determinism for performance.
-        if hasattr(torch.backends.cuda, "matmul") and hasattr(
-            torch.backends.cuda.matmul, "allow_tf32"
-        ):
+        # Use new fp32_precision API (PyTorch 2.9+) with fallback to legacy allow_tf32.
+        if hasattr(torch.backends.cuda.matmul, "fp32_precision"):
+            torch.backends.cuda.matmul.fp32_precision = "ieee"
+        elif hasattr(torch.backends.cuda.matmul, "allow_tf32"):
             torch.backends.cuda.matmul.allow_tf32 = False
-        if hasattr(torch.backends.cudnn, "allow_tf32"):
+
+        if hasattr(torch.backends.cudnn, "fp32_precision"):
+            torch.backends.cudnn.fp32_precision = "ieee"
+        elif hasattr(torch.backends.cudnn, "allow_tf32"):
             torch.backends.cudnn.allow_tf32 = False
 
         torch.backends.cudnn.deterministic = True
