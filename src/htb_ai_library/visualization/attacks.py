@@ -168,6 +168,7 @@ def visualize_perturbation_analysis(results) -> None:
     axes[1].set_xlabel("Iterations", color=WHITE)
 
     def _to_numpy(tensor_like):
+        """Convert torch tensors or array-likes to a NumPy array."""
         if isinstance(tensor_like, torch.Tensor):
             return tensor_like.detach().cpu().numpy()
         return np.asarray(tensor_like)

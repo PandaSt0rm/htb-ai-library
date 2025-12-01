@@ -34,6 +34,7 @@ class MLP(nn.Module):
         num_classes: int,
         dropout: float = 0.3
     ) -> None:
+        """Build a configurable MLP stack for tabular inputs."""
         super().__init__()
         self.layers = nn.ModuleList()
         self.dropouts = nn.ModuleList()
@@ -47,6 +48,19 @@ class MLP(nn.Module):
         self.output = nn.Linear(prev_size, num_classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Compute logits for a batch of tabular features.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input tensor shaped ``(batch, input_size)``.
+
+        Returns
+        -------
+        torch.Tensor
+            Raw logits shaped ``(batch, num_classes)``.
+        """
         for layer, dropout in zip(self.layers, self.dropouts):
             x = F.relu(layer(x))
             x = dropout(x)
@@ -79,6 +93,7 @@ class AttackModel(nn.Module):
         hidden_layers: list[int],
         dropout: float = 0.2
     ) -> None:
+        """Construct a shallow binary classifier for attack features."""
         super().__init__()
         self.layers = nn.ModuleList()
         self.dropouts = nn.ModuleList()
@@ -92,6 +107,20 @@ class AttackModel(nn.Module):
         self.output = nn.Linear(prev_size, 2)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Compute logits indicating membership vs non-membership.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Attack features of shape ``(batch, input_size)`` combining
+            prediction vectors and one-hot labels.
+
+        Returns
+        -------
+        torch.Tensor
+            Logits for the binary classes ``[non_member, member]``.
+        """
         for layer, dropout in zip(self.layers, self.dropouts):
             x = F.relu(layer(x))
             x = dropout(x)

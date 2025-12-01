@@ -21,6 +21,7 @@ class SimpleLeNet(nn.Module):
     """
 
     def __init__(self) -> None:
+        """Initialize LeNet-style layers for MNIST inputs."""
         super().__init__()
         self.conv1 = nn.Conv2d(in_channels=1, out_channels=20, kernel_size=5, stride=1, padding=0)
         self.conv2 = nn.Conv2d(in_channels=20, out_channels=50, kernel_size=5, stride=1, padding=0)
@@ -110,6 +111,7 @@ class SimpleCNN(nn.Module):
     """
 
     def __init__(self, num_classes: int = 10) -> None:
+        """Configure a compact CNN for MNIST classification."""
         super().__init__()
         self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
         self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
@@ -146,6 +148,7 @@ class MNISTClassifierWithDropout(nn.Module):
     """
 
     def __init__(self, num_classes: int = 10) -> None:
+        """Set up convolutional layers and dropout regularization."""
         super().__init__()
         self.conv1 = nn.Conv2d(1, 32, kernel_size=3, padding=1)
         self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)

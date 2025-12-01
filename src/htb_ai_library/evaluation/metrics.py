@@ -26,7 +26,24 @@ def evaluate_attack_effectiveness(
     true_labels: torch.Tensor,
 ) -> Dict[str, float]:
     """
-    Compute accuracy, success rate, confidence shift, and perturbation norms.
+    Quantify how well an adversarial attack degraded model performance.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Classifier being evaluated. Set to ``eval`` mode inside the function.
+    clean_images : torch.Tensor
+        Batch of original inputs shaped ``(N, C, H, W)``.
+    adversarial_images : torch.Tensor
+        Corresponding adversarial inputs aligned with ``clean_images``.
+    true_labels : torch.Tensor
+        Ground-truth class indices shaped ``(N,)``.
+
+    Returns
+    -------
+    Dict[str, float]
+        Dictionary containing accuracy metrics, confidence statistics, and
+        average perturbation norms (L2 and L∞).
     """
     model.eval()
     with torch.no_grad():
@@ -74,7 +91,24 @@ def analyze_model_confidence(
     num_samples: int = 100,
 ) -> Dict[str, float]:
     """
-    Analyze model confidence distribution on clean examples.
+    Summarize confidence levels for correct and incorrect predictions.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Model to evaluate (switched to evaluation mode inside).
+    loader : DataLoader
+        Iterable providing clean validation data.
+    device : str
+        Device identifier (e.g., ``"cuda"`` or ``"cpu"``).
+    num_samples : int, optional
+        Maximum number of samples to process for the estimate, by default 100.
+
+    Returns
+    -------
+    Dict[str, float]
+        Mean confidence overall, on correct predictions, and on misclassified
+        samples.
     """
     model.eval()
     confidences, correct_confidences, incorrect_confidences = [], [], []
@@ -112,7 +146,17 @@ def analyze_model_confidence(
 
 def print_attack_summary(results: Dict[str, float]) -> None:
     """
-    Print a formatted summary of attack evaluation results.
+    Display key metrics from :func:`evaluate_attack_effectiveness`.
+
+    Parameters
+    ----------
+    results : Dict[str, float]
+        Metrics dictionary returned by ``evaluate_attack_effectiveness``.
+
+    Returns
+    -------
+    None
+        This helper prints to stdout for quick inspection.
     """
     print("\n--- Attack Evaluation Summary ---")
     print(f"Clean Accuracy:           {results['clean_accuracy']:.2%}")

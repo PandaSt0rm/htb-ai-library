@@ -18,6 +18,7 @@ class CIFAR10CNN(nn.Module):
     """
 
     def __init__(self) -> None:
+        """Initialize layers for a lightweight CIFAR-10 classifier."""
         super().__init__()
         self.conv1 = nn.Conv2d(3, 32, kernel_size=3, padding=1)
         self.conv2 = nn.Conv2d(32, 64, kernel_size=3, padding=1)
@@ -28,6 +29,19 @@ class CIFAR10CNN(nn.Module):
         self.fc2 = nn.Linear(64, 10)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Produce class logits for CIFAR-10 sized inputs.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input batch shaped ``(N, 3, 32, 32)``.
+
+        Returns
+        -------
+        torch.Tensor
+            Logits shaped ``(N, 10)``.
+        """
         x = self.pool(self.relu(self.conv1(x)))
         x = self.pool(self.relu(self.conv2(x)))
         x = self.pool(self.relu(self.conv3(x)))
@@ -44,6 +58,7 @@ class _BasicBlock(nn.Module):
     expansion = 1
 
     def __init__(self, in_planes: int, planes: int, stride: int = 1) -> None:
+        """Configure the residual block with optional downsampling."""
         super().__init__()
         self.conv1 = nn.Conv2d(in_planes, planes, 3, stride=stride, padding=1, bias=False)
         self.bn1 = nn.BatchNorm2d(planes)
@@ -57,6 +72,19 @@ class _BasicBlock(nn.Module):
             )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Apply a single residual block.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Feature map tensor shaped ``(N, C, H, W)``.
+
+        Returns
+        -------
+        torch.Tensor
+            Tensor with the same spatial shape after residual addition.
+        """
         out = torch.relu(self.bn1(self.conv1(x)))
         out = self.bn2(self.conv2(out))
         out += self.shortcut(x)
@@ -76,6 +104,7 @@ class ResNetCIFAR(nn.Module):
     """
 
     def __init__(self, num_blocks=(2, 2, 2, 2), num_classes: int = 10) -> None:
+        """Instantiate a ResNet-style backbone for CIFAR-scale inputs."""
         super().__init__()
         self.in_planes = 64
         self.conv1 = nn.Conv2d(3, 64, 3, 1, 1, bias=False)
@@ -88,6 +117,23 @@ class ResNetCIFAR(nn.Module):
         self.fc = nn.Linear(512, num_classes)
 
     def _make_layer(self, planes: int, n: int, stride: int) -> nn.Sequential:
+        """
+        Build a sequential stack of residual blocks.
+
+        Parameters
+        ----------
+        planes : int
+            Number of output channels for the blocks in this stage.
+        n : int
+            Number of residual blocks to stack.
+        stride : int
+            Stride applied by the first block (enables downsampling).
+
+        Returns
+        -------
+        nn.Sequential
+            Sequential container of ``n`` residual blocks.
+        """
         layers = []
         strides = [stride] + [1] * (n - 1)
         for current_stride in strides:
@@ -96,6 +142,19 @@ class ResNetCIFAR(nn.Module):
         return nn.Sequential(*layers)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """
+        Compute class logits for CIFAR-scale images.
+
+        Parameters
+        ----------
+        x : torch.Tensor
+            Input batch shaped ``(N, 3, 32, 32)``.
+
+        Returns
+        -------
+        torch.Tensor
+            Logits shaped ``(N, num_classes)``.
+        """
         out = torch.relu(self.bn1(self.conv1(x)))
         out = self.layer1(out)
         out = self.layer2(out)

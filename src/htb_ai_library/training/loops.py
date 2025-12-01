@@ -37,7 +37,23 @@ def train_one_epoch(
     device: torch.device,
 ) -> float:
     """
-    Train a model for a single epoch and return the average loss.
+    Run one supervised training epoch.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Model to optimize (set to ``train`` mode inside the function).
+    loader : DataLoader
+        Iterable providing ``(inputs, targets)`` batches.
+    optimizer : torch.optim.Optimizer
+        Optimizer instance with parameters from ``model``.
+    device : torch.device
+        Device on which tensors and the model should reside.
+
+    Returns
+    -------
+    float
+        Mean cross-entropy loss over all samples in the epoch.
     """
     model.train()
     total_loss = 0.0
@@ -66,7 +82,27 @@ def train_model(
     learning_rate: float = 0.001,
 ) -> nn.Module:
     """
-    Train a model for multiple epochs with periodic evaluation.
+    Train a classifier for a fixed number of epochs and print validation accuracy.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Model to train.
+    train_loader : DataLoader
+        Batches of training data.
+    test_loader : DataLoader
+        Batches used for periodic evaluation after each epoch.
+    device : str or torch.device
+        Target device identifier (e.g., ``"cuda"`` or ``"cpu"``).
+    epochs : int, optional
+        Number of epochs to run, by default 5.
+    learning_rate : float, optional
+        Adam learning rate, by default 0.001.
+
+    Returns
+    -------
+    nn.Module
+        The trained model (left on ``device``).
     """
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -89,9 +125,27 @@ def train_fixed_epochs(
     learning_rate: float = 0.001,
 ) -> Dict[str, List[float]]:
     """
-    Train a model for fixed epochs (no early stopping) and return training history.
+    Train for a specified number of epochs and collect metrics.
 
-    Returns a history dict with train_losses, val_losses, train_accs, val_accs.
+    Parameters
+    ----------
+    model : nn.Module
+        Model to optimize.
+    train_loader : DataLoader
+        Training batches.
+    test_loader : DataLoader
+        Validation or test batches evaluated after each epoch.
+    device : str or torch.device
+        Device for computation.
+    epochs : int, optional
+        Total epochs to run, by default 100.
+    learning_rate : float, optional
+        Adam learning rate, by default 0.001.
+
+    Returns
+    -------
+    Dict[str, List[float]]
+        History containing ``train_losses``, ``val_losses``, ``train_accs``, and ``val_accs``.
     """
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
@@ -255,7 +309,21 @@ def train_dp_sgd(
 
 def evaluate_accuracy(model: nn.Module, loader: DataLoader, device: torch.device | str) -> float:
     """
-    Compute classification accuracy on a dataset.
+    Compute top-1 accuracy for a classifier on the provided loader.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Trained model to evaluate.
+    loader : DataLoader
+        Iterable yielding ``(inputs, targets)`` batches.
+    device : torch.device or str
+        Device to move data/model to for evaluation.
+
+    Returns
+    -------
+    float
+        Accuracy expressed as a percentage in ``[0, 100]``.
     """
     model.eval()
     correct = 0
@@ -333,7 +401,25 @@ def create_dataloader(
     batch_size: int,
     shuffle: bool = True
 ) -> DataLoader:
-    """Create a PyTorch DataLoader from numpy arrays."""
+    """
+    Wrap NumPy feature/label arrays into a PyTorch ``DataLoader``.
+
+    Parameters
+    ----------
+    X : np.ndarray
+        Feature matrix shaped ``(n_samples, n_features)``.
+    y : np.ndarray
+        Integer class labels shaped ``(n_samples,)``.
+    batch_size : int
+        Number of samples per batch.
+    shuffle : bool, optional
+        Whether to shuffle the dataset each epoch, by default True.
+
+    Returns
+    -------
+    DataLoader
+        Loader yielding mini-batches suitable for training/testing.
+    """
     X_tensor = torch.tensor(X, dtype=torch.float32)
     y_tensor = torch.tensor(y, dtype=torch.long)
     dataset = TensorDataset(X_tensor, y_tensor)
@@ -465,7 +551,25 @@ def get_model_predictions(
     device: torch.device,
     batch_size: int = 256
 ) -> np.ndarray:
-    """Get model probability predictions for a numpy array."""
+    """
+    Generate softmax probability predictions for a NumPy feature matrix.
+
+    Parameters
+    ----------
+    model : nn.Module
+        Model that outputs class logits.
+    X : np.ndarray
+        Feature matrix to score.
+    device : torch.device
+        Device for running inference.
+    batch_size : int, optional
+        Batch size used during inference, by default 256.
+
+    Returns
+    -------
+    np.ndarray
+        Array of probabilities with shape ``(n_samples, n_classes)``.
+    """
     model = model.to(device)
     model.eval()
 
@@ -517,6 +621,7 @@ def compute_mia_advantage(
     model.eval()
 
     def get_confidence(loader: DataLoader) -> np.ndarray:
+        """Compute maximum softmax confidence values for each sample in loader."""
         all_conf = []
         with torch.no_grad():
             for data, _ in loader:
