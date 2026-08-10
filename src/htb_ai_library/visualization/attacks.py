@@ -5,14 +5,15 @@ Visualization routines for adversarial attack analysis.
 from __future__ import annotations
 
 import os
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Sequence
 
 import matplotlib.pyplot as plt
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from sklearn.metrics import roc_curve, auc, precision_recall_curve
+from sklearn.metrics import (roc_curve, auc, precision_recall_curve,
+                            average_precision_score)
 
 from .styles import (
     HTB_GREEN,
@@ -337,11 +338,17 @@ def plot_precision_recall_curve(
     y_scores: np.ndarray,
     save_path: Optional[str] = None
 ) -> float:
-    """Plot precision-recall curve for the membership inference attack."""
+    """Plot precision-recall curve for the membership inference attack.
+
+    Returns the average precision, the recall-weighted mean of the precision
+    values. An unweighted mean over the threshold-indexed precision array is
+    not average precision: the points are unevenly spaced in recall, so it
+    silently mis-weights them.
+    """
     _setup_style()
 
     precision, recall, _ = precision_recall_curve(y_true, y_scores)
-    avg_precision = np.mean(precision)
+    avg_precision = average_precision_score(y_true, y_scores)
 
     fig, ax = plt.subplots(figsize=PLOT_CONFIG['figsize'])
 
@@ -612,10 +619,18 @@ def plot_attack_accuracy_comparison(
 def analyze_attack_decision_boundary(
     attack_model: nn.Module,
     device: Optional[torch.device] = None,
-    num_points: int = 100
+    num_points: int = 100,
+    num_classes: int = 2,
+    classes: Optional[Sequence[int]] = None
 ) -> Dict[int, Dict[str, np.ndarray]]:
     """
-    Analyze how attack predictions vary with confidence.
+    Analyze how attack predictions vary with confidence in the true class.
+
+    The swept confidence is placed on the true class, and the remaining
+    probability is spread evenly across the other classes. Placing it on a
+    fixed class instead would sweep increasingly *incorrect* predictions
+    whenever the true class differs, which measures how the attack treats
+    mistakes rather than how it treats certainty.
 
     Parameters
     ----------
@@ -625,25 +640,36 @@ def analyze_attack_decision_boundary(
         Device for computation. If None, uses model's current device.
     num_points : int, optional
         Number of confidence points to evaluate, by default 100.
+    num_classes : int, optional
+        Number of classes the target model predicts, by default 2. The attack
+        model's input width is twice this value.
+    classes : sequence of int, optional
+        Which true classes to probe. Defaults to (0, 1), which is every class
+        for a binary target and the first two otherwise.
 
     Returns
     -------
     results : dict
-        Dictionary with class keys (0, 1) containing 'confidences' and 'membership_probs'.
+        Dictionary keyed by true class, each holding 'confidences' and
+        'membership_probs'.
     """
     if device is None:
         device = next(attack_model.parameters()).device
+    if classes is None:
+        classes = tuple(range(min(2, num_classes)))
 
     attack_model.eval()
     results = {}
 
-    for true_class in [0, 1]:
-        confidences = np.linspace(0.5, 1.0, num_points)
+    for true_class in classes:
+        confidences = np.linspace(1.0 / num_classes, 1.0, num_points)
         membership_probs = []
 
         for conf in confidences:
-            pred = np.array([[1 - conf, conf]])
-            label_onehot = np.eye(2)[true_class:true_class+1]
+            rest = (1.0 - conf) / (num_classes - 1)
+            pred = np.full((1, num_classes), rest, dtype=np.float32)
+            pred[0, true_class] = conf
+            label_onehot = np.eye(num_classes)[true_class:true_class+1]
             feature = np.concatenate([pred, label_onehot], axis=1).astype(np.float32)
 
             with torch.no_grad():
@@ -679,10 +705,11 @@ def plot_decision_boundary(
 
     fig, ax = plt.subplots(figsize=PLOT_CONFIG['figsize'])
 
-    colors = {0: AZURE, 1: AQUAMARINE}
-    for cls, data in boundary_analysis.items():
+    palette = [AZURE, AQUAMARINE, NUGGET_YELLOW, MALWARE_RED, HTB_GREEN]
+    for i, (cls, data) in enumerate(sorted(boundary_analysis.items())):
         ax.plot(data['confidences'], data['membership_probs'],
-                color=colors[cls], linewidth=2.5, label=f'True Class {cls}')
+                color=palette[i % len(palette)], linewidth=2.5,
+                label=f'True Class {cls}')
 
     ax.axhline(y=0.5, color=HACKER_GREY, linestyle='--', linewidth=1.5, label='Decision Threshold')
     ax.axvline(x=0.8, color=NUGGET_YELLOW, linestyle=':', linewidth=1.5, alpha=0.7)
@@ -693,7 +720,11 @@ def plot_decision_boundary(
                  color=HTB_GREEN, fontweight='bold')
     ax.legend(framealpha=0.8)
     ax.grid(True)
-    ax.set_xlim([0.5, 1.0])
+
+    # Span whatever confidence range was actually probed. A many-class target
+    # starts near 1/num_classes, so a hardcoded 0.5 lower bound would clip it.
+    sweeps = [d['confidences'] for d in boundary_analysis.values()]
+    ax.set_xlim([min(s.min() for s in sweeps), max(s.max() for s in sweeps)])
     ax.set_ylim([0.0, 1.0])
 
     if save_path:

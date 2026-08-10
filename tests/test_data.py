@@ -315,3 +315,107 @@ def test_load_adult_census_uses_cache(monkeypatch, tmp_path):
 
     assert len(download_calls) == 0
     assert len(df) == 100  # 50 train + 50 test
+
+
+# --- Purchase-100 ----------------------------------------------------------
+
+def _mock_purchase_arrays(n_samples: int = 300):
+    """Create mock Purchase-100 arrays: 600 binary features, 100 classes."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    X = rng.integers(0, 2, size=(n_samples, 600), dtype=np.uint8)
+    y = rng.integers(0, 100, size=n_samples).astype("int64")
+    return X, y
+
+
+def test_load_purchase100_returns_correct_shapes(monkeypatch):
+    import numpy as np
+    from htb_ai_library.data import purchase as purchase_module
+
+    monkeypatch.setattr(purchase_module, "_download_purchase_data",
+                        lambda data_dir: _mock_purchase_arrays(300))
+
+    (X_target, y_target, X_shadow, y_shadow, X_eval, y_eval,
+     num_features, num_classes) = data_module.load_purchase100(
+        target_size=50, shadow_pool_size=100, eval_pool_size=100, random_state=42
+    )
+
+    for arr in (X_target, y_target, X_shadow, y_shadow, X_eval, y_eval):
+        assert isinstance(arr, np.ndarray)
+
+    assert num_features == 600
+    assert num_classes == 100
+    assert X_target.shape == (50, 600)
+    assert X_shadow.shape == (100, 600)
+    assert X_eval.shape == (100, 600)
+    assert len(y_target) == 50 and len(y_shadow) == 100 and len(y_eval) == 100
+    # features must be float for torch, labels must be integer class indices
+    assert X_target.dtype == np.float32
+    assert y_target.min() >= 0 and y_target.max() <= 99
+
+
+def test_load_purchase100_splits_are_disjoint(monkeypatch):
+    """Overlapping splits would leak members into the evaluation set."""
+    import numpy as np
+    from htb_ai_library.data import purchase as purchase_module
+
+    monkeypatch.setattr(purchase_module, "_download_purchase_data",
+                        lambda data_dir: _mock_purchase_arrays(300))
+
+    X_target, _, X_shadow, _, X_eval, _, _, _ = data_module.load_purchase100(
+        target_size=50, shadow_pool_size=100, eval_pool_size=100, random_state=42
+    )
+
+    def rows(a):
+        return {r.tobytes() for r in np.ascontiguousarray(a)}
+
+    t, s, e = rows(X_target), rows(X_shadow), rows(X_eval)
+    assert not (t & s)
+    assert not (t & e)
+    assert not (s & e)
+
+
+def test_load_purchase100_rejects_oversized_request(monkeypatch):
+    from htb_ai_library.data import purchase as purchase_module
+
+    monkeypatch.setattr(purchase_module, "_download_purchase_data",
+                        lambda data_dir: _mock_purchase_arrays(100))
+
+    with pytest.raises(ValueError, match="Purchase-100 holds"):
+        data_module.load_purchase100(
+            target_size=50, shadow_pool_size=50, eval_pool_size=50
+        )
+
+
+def test_load_purchase100_is_deterministic(monkeypatch):
+    import numpy as np
+    from htb_ai_library.data import purchase as purchase_module
+
+    monkeypatch.setattr(purchase_module, "_download_purchase_data",
+                        lambda data_dir: _mock_purchase_arrays(300))
+
+    kwargs = dict(target_size=50, shadow_pool_size=100, eval_pool_size=100,
+                  random_state=1337)
+    a = data_module.load_purchase100(**kwargs)
+    b = data_module.load_purchase100(**kwargs)
+    assert np.array_equal(a[0], b[0])
+    assert np.array_equal(a[1], b[1])
+
+
+def test_load_purchase100_uses_cache(monkeypatch, tmp_path):
+    """A present purchase100.npz must short-circuit the download."""
+    import urllib.request
+    import numpy as np
+    from htb_ai_library.data import purchase as purchase_module
+
+    X, y = _mock_purchase_arrays(120)
+    np.savez_compressed(tmp_path / "purchase100.npz", X=X, y=y)
+
+    def refuse(url, filename):
+        raise AssertionError("Should not download when cache exists")
+
+    monkeypatch.setattr(urllib.request, "urlretrieve", refuse)
+
+    Xc, yc = purchase_module._download_purchase_data(str(tmp_path))
+    assert Xc.shape == (120, 600)
+    assert len(yc) == 120

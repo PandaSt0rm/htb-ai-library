@@ -365,3 +365,76 @@ def test_plot_privacy_utility_tradeoff_extreme_epsilons(monkeypatch):
         final_epsilon_10=50.0,
         final_epsilon_3=1.0
     )
+
+
+def test_decision_boundary_probes_the_true_class():
+    """The swept confidence must land on the true class, not a fixed class.
+
+    A probe that always writes [1 - conf, conf] sweeps confidently *wrong*
+    predictions for true_class=0, which measures the opposite of what the
+    caller asked for.
+    """
+    import numpy as np
+    import torch.nn as nn
+    from htb_ai_library.visualization.attacks import analyze_attack_decision_boundary
+
+    class EchoTrueClassProb(nn.Module):
+        """Returns logits that read back p(true class) from the feature vector."""
+
+        def forward(self, x):
+            num_classes = x.shape[1] // 2
+            probs, onehot = x[:, :num_classes], x[:, num_classes:]
+            p_true = (probs * onehot).sum(dim=1)
+            # logit pair whose softmax second component increases with p_true
+            return torch.stack([torch.zeros_like(p_true), p_true * 20 - 10], dim=1)
+
+    import torch
+    model = EchoTrueClassProb()
+
+    result = analyze_attack_decision_boundary(model, device=torch.device("cpu"),
+                                              num_points=20)
+
+    for true_class in (0, 1):
+        probs = result[true_class]['membership_probs']
+        # p(true) rises across the sweep, so membership probability must rise too
+        assert probs[-1] > probs[0], f"class {true_class} probe is inverted"
+        assert np.all(np.diff(probs) >= -1e-6), f"class {true_class} not monotonic"
+
+
+def test_decision_boundary_supports_many_classes():
+    import numpy as np
+    import torch
+    import torch.nn as nn
+    from htb_ai_library.visualization.attacks import analyze_attack_decision_boundary
+
+    class Sum(nn.Module):
+        def forward(self, x):
+            s = x.sum(dim=1)
+            return torch.stack([torch.zeros_like(s), s], dim=1)
+
+    result = analyze_attack_decision_boundary(
+        Sum(), device=torch.device("cpu"), num_points=10,
+        num_classes=100, classes=(0, 7))
+
+    assert set(result) == {0, 7}
+    for cls in (0, 7):
+        conf = result[cls]['confidences']
+        # sweep starts at the uniform point for 100 classes, not 0.5
+        assert np.isclose(conf[0], 0.01)
+        assert np.isclose(conf[-1], 1.0)
+
+
+def test_precision_recall_curve_returns_average_precision(tmp_path):
+    """Return value must be sklearn's average precision, not a plain mean."""
+    import numpy as np
+    from sklearn.metrics import average_precision_score
+    from htb_ai_library.visualization.attacks import plot_precision_recall_curve
+
+    rng = np.random.default_rng(0)
+    y = np.r_[np.ones(200), np.zeros(200)].astype(int)
+    scores = np.r_[rng.normal(0.7, 0.2, 200), rng.normal(0.3, 0.2, 200)]
+
+    got = plot_precision_recall_curve(
+        y, scores, save_path=str(tmp_path / "pr.png"))
+
+    assert np.isclose(got, average_precision_score(y, scores))

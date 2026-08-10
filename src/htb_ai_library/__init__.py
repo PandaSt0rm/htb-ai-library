@@ -19,6 +19,7 @@ from .data import (
     mnist_denormalize,
     cifar_normalize,
     load_adult_census,
+    load_purchase100,
     get_cifar10_loaders,
     get_cifar10_transform,
 )
@@ -91,6 +92,7 @@ __all__ = [
     "mnist_denormalize",
     "cifar_normalize",
     "load_adult_census",
+    "load_purchase100",
     "get_cifar10_loaders",
     "get_cifar10_transform",
     # models
